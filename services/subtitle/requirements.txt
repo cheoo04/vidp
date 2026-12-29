@@ -1,2 +1,9 @@
 fastapi==0.115.6
 uvicorn==0.32.1
+faster-whisper==1.2.1
+# Versions figées exprès : faster-whisper 1.2.1 plante avec les versions récentes de av (ex. 19).
+av==15.1.0
+ctranslate2==4.6.1
+huggingface_hub==0.36.0
+numpy==2.3.4
+onnxruntime==1.23.2
