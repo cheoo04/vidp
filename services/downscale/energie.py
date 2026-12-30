@@ -1,6 +1,8 @@
 """Mesure de l'énergie consommée par un bout de code (fichier identique dans downscale et animal).
 
-- RAPL (compteur d'énergie du processeur, Linux sur machine physique) s'il est lisible ;
+- RAPL (compteur d'énergie du processeur, Linux sur machine physique) s'il est lisible.
+  Docker cache /sys/devices/virtual/powercap aux containers : `make bench` le remonte en /rapl
+  (fichier energie/rapl.yml) quand la machine a RAPL. RAPL mesure TOUT le processeur ;
 - sinon ESTIMATION : énergie (J) = temps CPU utilisé (s) x TDP / nombre de cœurs.
   TDP = puissance max du processeur, à régler avec la variable CPU_TDP_W (défaut 15 W).
 
@@ -12,14 +14,21 @@ import os
 import time
 from pathlib import Path
 
-RAPL = Path("/sys/class/powercap/intel-rapl:0/energy_uj")
+EMPLACEMENTS_RAPL = [Path("/rapl/intel-rapl/intel-rapl:0"),         # monté par energie/rapl.yml
+                     Path("/sys/class/powercap/intel-rapl:0")]      # hors Docker
+
+
+def _lire(fichier: str) -> int | None:
+    for dossier in EMPLACEMENTS_RAPL:
+        try:
+            return int((dossier / fichier).read_text())
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 def _lire_rapl() -> int | None:
-    try:
-        return int(RAPL.read_text())
-    except (OSError, ValueError):
-        return None
+    return _lire("energy_uj")
 
 
 def _temps_cpu() -> float:
@@ -38,9 +47,12 @@ class MesureEnergie:
     def __exit__(self, *exc):
         self.secondes = time.monotonic() - self.t0
         rapl1 = _lire_rapl()
-        if self.rapl0 is not None and rapl1 is not None and rapl1 >= self.rapl0:
+        if self.rapl0 is not None and rapl1 is not None:
             self.methode = "rapl"
-            self.joules = (rapl1 - self.rapl0) / 1e6  # microjoules -> joules
+            ecart = rapl1 - self.rapl0
+            if ecart < 0:  # le compteur est revenu à zéro pendant la mesure
+                ecart += _lire("max_energy_range_uj") or 0
+            self.joules = ecart / 1e6  # microjoules -> joules
         else:
             self.methode = "estimation"
             tdp = float(os.getenv("CPU_TDP_W", "15"))

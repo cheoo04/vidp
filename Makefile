@@ -24,9 +24,13 @@ local-only:    ## pipeline seul, hors-ligne (résultats dans data/done/)
 cloud-only:    ## cloud seul
 	docker compose -f cloud/docker-compose.yml up --build
 
-bench:         ## mesures d'énergie avant/après (P3) sur les vidéos de data/bench/ (après make up)
+# Si la machine a le compteur RAPL (Linux sur PC physique), on le rend visible aux containers
+RAPL := $(if $(wildcard /sys/devices/virtual/powercap/intel-rapl),-f docker-compose.yml -f energie/rapl.yml,)
+
+bench:         ## mesures d'énergie avant/après (P3) sur les vidéos de data/bench/
 	mkdir -p data/bench
-	docker compose run --rm --no-deps -v "$$PWD/energie:/energie" orchestrator python /energie/bench.py
+	docker compose $(RAPL) up -d --build downscale animal
+	docker compose $(RAPL) run --rm --no-deps -v "$$PWD/energie:/energie" orchestrator python /energie/bench.py
 
 clean-data:    ## vide data/ (garde les dossiers)
 	find data -mindepth 2 -delete

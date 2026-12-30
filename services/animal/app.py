@@ -2,9 +2,11 @@
 
 Contrat : docs/04-contrat-api.md — Explications : docs/06-vision-energie.md
 """
+import logging
 import os
 import subprocess
 import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +22,12 @@ MODELE = os.getenv("YOLO_MODEL", "/models/yolov8n.onnx")
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 CONF_MIN = float(os.getenv("CONF_MIN", "0.5"))  # on ignore les détections moins sûres que 50 %
 SEUIL_FILE = int(os.getenv("SEUIL_FILE", "3"))  # plus de 3 vidéos en attente -> mode perf
+# Un animal n'est retenu que s'il est visible au moins 4 s au total (ou 1/4 de la vidéo si elle est
+# très courte) : une vraie bête reste à l'écran, une erreur de YOLO ne dure en général qu'une image.
+PRESENCE_MIN_S = float(os.getenv("PRESENCE_MIN_S", "4"))
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [animal] %(message)s")
+log = logging.getLogger("animal")
 
 # Classes « animaux » du jeu de données COCO (les 80 objets que YOLO connaît) : numéro -> nom
 COCO_ANIMALS = {14: "bird", 15: "cat", 16: "dog", 17: "horse", 18: "sheep",
@@ -113,20 +121,35 @@ def detecter_image(image: np.ndarray, sess: ort.InferenceSession) -> list[tuple[
 
 
 def analyser(video: Path, profil: dict) -> dict:
-    sess = session(profil["threads"])
-    trouves: dict[str, dict] = {}
+    sess, fps = session(profil["threads"]), profil["fps"]
+    vus: dict[str, dict] = {}  # par animal : images où il est vu, nb d'individus, confiance, 1re apparition
     n = 0
-    for n, image in enumerate(images(video, profil["fps"], profil["imgsz"]), start=1):
-        seconde = round((n - 1) / profil["fps"], 1)
+    for n, image in enumerate(images(video, fps, profil["imgsz"]), start=1):
+        seconde = round((n - 1) / fps, 1)
         par_animal: dict[str, list[float]] = {}
         for nom, conf in detecter_image(image, sess):
             par_animal.setdefault(nom, []).append(conf)
         for nom, confs in par_animal.items():
-            a = trouves.setdefault(nom, {"label": nom, "count": 0, "first_seen_s": seconde,
-                                         "max_confidence": 0.0})
-            a["count"] = max(a["count"], len(confs))  # nb max d'individus visibles en même temps
-            a["max_confidence"] = round(max(a["max_confidence"], *confs), 2)
-    animaux = sorted(trouves.values(), key=lambda a: -a["max_confidence"])
+            log.info("%s t=%5.1fs %s x%d (confiance max %.2f)", video.parent.name, seconde, nom,
+                     len(confs), max(confs))
+            a = vus.setdefault(nom, {"images": 0, "individus": [], "max_conf": 0.0, "debut": seconde})
+            a["images"] += 1
+            a["individus"].append(len(confs))
+            a["max_conf"] = max(a["max_conf"], *confs)
+
+    duree_video = n / fps
+    seuil_s = min(PRESENCE_MIN_S, duree_video / 4)
+    animaux = []
+    for nom, a in vus.items():
+        presence_s = a["images"] / fps
+        if presence_s < seuil_s:
+            log.info("%s : %s ignoré (visible %.1f s < %.1f s)", video.parent.name, nom, presence_s, seuil_s)
+            continue
+        # nombre d'individus le plus fréquent (en cas d'égalité, le plus petit)
+        compte = min(Counter(a["individus"]).most_common(), key=lambda c: (-c[1], c[0]))[0]
+        animaux.append({"label": nom, "count": compte, "first_seen_s": a["debut"],
+                        "max_confidence": round(a["max_conf"], 2)})
+    animaux.sort(key=lambda a: -a["max_confidence"])
     return {"animals": animaux, "frames_analyzed": n}
 
 

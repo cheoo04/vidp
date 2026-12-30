@@ -61,3 +61,30 @@ def test_extraction_1_image_toutes_les_2_s(tmp_path):
     images = list(app.images(video, fps=0.5, taille=320))
     assert len(images) == 5
     assert images[0].shape == (320, 320, 3)
+
+
+def test_filtre_fausses_detections_et_comptage(monkeypatch):
+    # 10 images (1 toutes les 2 s = 20 s de vidéo). Le chat est là partout, souvent seul ;
+    # un « chien » n'apparaît que sur 1 image (erreur de YOLO) ; une fois le chat est compté 2 fois.
+    script = [[("cat", 0.9)]] * 4 + [[("cat", 0.8), ("cat", 0.6)]] + [[("cat", 0.7), ("dog", 0.55)]] \
+        + [[("cat", 0.9)]] * 4
+    monkeypatch.setattr(app, "session", lambda threads: None)
+    monkeypatch.setattr(app, "images", lambda video, fps, taille: iter(range(len(script))))
+    monkeypatch.setattr(app, "detecter_image", lambda image, sess: script[image])
+    res = app.analyser(app.Path("/x/job/v.mp4"), app.PROFILS["eco"])
+    assert res["frames_analyzed"] == 10
+    assert res["animals"] == [{"label": "cat", "count": 1, "first_seen_s": 0.0, "max_confidence": 0.9}]
+
+
+def test_lecture_rapl_et_retour_a_zero(tmp_path, monkeypatch):
+    import energie
+    (tmp_path / "energy_uj").write_text("1000000")
+    (tmp_path / "max_energy_range_uj").write_text("262143328850")
+    monkeypatch.setattr(energie, "EMPLACEMENTS_RAPL", [tmp_path])
+    with energie.MesureEnergie() as m:
+        (tmp_path / "energy_uj").write_text("6000000")
+    assert m.resultat()["method"] == "rapl" and m.resultat()["joules"] == 5.0
+    (tmp_path / "energy_uj").write_text("262143000000")
+    with energie.MesureEnergie() as m:
+        (tmp_path / "energy_uj").write_text("1500000")
+    assert abs(m.resultat()["joules"] - 1.82885) < 0.001  # (262143328850 - 262143000000 + 1500000) µJ
