@@ -41,6 +41,13 @@ def test_deux_chiens_et_un_doublon():
     assert sorted(round(conf, 2) for _, conf in trouves) == [0.7, 0.9]
 
 
+def test_chat_pris_pour_un_chien_au_meme_endroit():
+    image = np.zeros((320, 320, 3), np.uint8)
+    yolo = FauxYolo([(15, 0.8, 100, 100, 60, 60),   # chat
+                     (16, 0.6, 103, 98, 60, 60)])   # « chien » au même endroit -> même animal
+    assert [nom for nom, _ in app.detecter_image(image, yolo)] == ["cat"]
+
+
 def test_choix_du_mode(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "DATA_DIR", tmp_path)
     monkeypatch.delenv("ENERGY_MODE", raising=False)

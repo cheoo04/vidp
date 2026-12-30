@@ -115,8 +115,9 @@ def detecter_image(image: np.ndarray, sess: ort.InferenceSession) -> list[tuple[
     cx, cy, w, h = sortie[garde, :4].T
     boites = np.stack([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], 1)
     classes, confiances = classes[garde], confiances[garde]
-    # NMS par classe : on décale les boîtes de chaque classe pour qu'elles ne se mélangent pas
-    gardees = nms(boites + classes[:, None] * 10_000, confiances)
+    # NMS toutes espèces confondues : si un « chat » et un « chien » entourent la même zone, c'est le même
+    # animal vu deux fois par YOLO (confusion fréquente du modèle nano) -> on garde l'étiquette la plus sûre
+    gardees = nms(boites, confiances)
     return [(COCO_ANIMALS[int(classes[i])], float(confiances[i])) for i in gardees]
 
 
