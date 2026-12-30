@@ -62,9 +62,9 @@ Règles :
 
 ## 4. Pas de clés AWS : notre stratégie
 
-1. **Tout le développement se fait sans AWS** : MinIO remplace S3, PostgreSQL remplace DynamoDB,
+1. **Tout le développement se fait sans AWS** : SeaweedFS remplace S3, DynamoDB Local remplace DynamoDB,
    des containers remplacent les VMs EC2. Rien à payer, rien à attendre.
-2. **Le code est déjà prêt pour AWS** : passer à AWS = vider `S3_ENDPOINT`, mettre les vraies clés
+2. **Le code est déjà prêt pour AWS** : passer à AWS = vider `S3_ENDPOINT` et `DYNAMODB_ENDPOINT`, mettre les vraies clés
    dans les variables d'environnement, et écrire le Terraform qui crée les EC2.
 3. **La démo live se fait sur les IP fournies par le prof** ⇒ c'est Ansible (SSH) qui compte.
 4. Si on veut quand même tester sur un vrai cloud : AWS Free Tier (compte perso, carte bancaire
@@ -75,6 +75,6 @@ Règles :
 > Nous sommes un groupe de 5 sur le projet VidP (noms…). Pourriez-vous nous préciser :
 > 1. la date limite de rendu et la date de la démo live ;
 > 2. si des clés AWS seront fournies, et quand — sinon, si l'utilisation de VMs (ou des machines
->    de TP) avec un stockage compatible S3 (MinIO) est acceptée ;
+>    de TP) avec un stockage compatible S3 (SeaweedFS) est acceptée ;
 > 3. le type de machines fournies pour la démo (OS, accès SSH par clé, nombre de machines, ports ouverts).
 > Merci, cordialement.

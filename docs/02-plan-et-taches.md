@@ -17,7 +17,7 @@
 | **P1** | **Lead / intégration** | orchestrateur, contrat d'API, revue des PR, README, montage de la vidéo de démo | une vidéo déposée apparaît sur la page web avec de vraies métadonnées |
 | **P2** | **Audio** | `services/langident` + `services/subtitle` (Whisper) | langue correcte et sous-titres lisibles sur 3 vidéos test (FR, EN, autre) |
 | **P3** | **Vision + énergie** | `services/downscale` (ffmpeg), `services/animal` (YOLO), mesures d'énergie + gouverneur | vidéo réduite en 360p ; animaux détectés sur 3 vidéos test ; tableau de mesures W/temps avant/après |
-| **P4** | **Cloud applicatif** | `cloud/production`, `cloud/lb`, `cloud/viewer`, MinIO (S3) + PostgreSQL | page web publique jolie, LB prouvé (`X-Served-By` alterne), coupure d'une VM production sans panne |
+| **P4** | **Cloud applicatif** | `cloud/production`, `cloud/lb`, `cloud/viewer`, SeaweedFS (S3) + DynamoDB Local | page web publique jolie, LB prouvé (`X-Served-By` alterne), coupure d'une VM production sans panne |
 | **P5** | **DevOps / déploiement** | Ansible, Kubernetes (k3s), Terraform (si AWS), CI GitHub Actions, monitoring Prometheus/Grafana | `ansible-playbook` redéploie tout sur des IP vierges en < 10 min |
 
 Chaque rôle écrit **sa section** dans le README / la doc et **la présente** dans la vidéo.
@@ -37,7 +37,7 @@ Chaque rôle écrit **sa section** dans le README / la doc et **la présente** d
 - [ ] P3 : downscale avec ffmpeg (360p, H.264, métadonnées réelles via ffprobe)
 - [ ] P3 : animal avec YOLO nano (ONNX Runtime), 1 image / 2 s
 - [ ] P3 : premières mesures d'énergie (RAPL / powerstat) sur une vidéo de référence
-- [ ] P4 : production stateless : fichiers dans MinIO (boto3), index dans PostgreSQL (psycopg)
+- [x] P4 : production stateless : fichiers dans S3 (SeaweedFS), index dans DynamoDB (boto3)
 - [ ] P4 : 2 répliques derrière le LB, en-tête `X-Served-By`
 - [ ] P4 : page viewer finalisée (lecteur + sous-titres, langue, animaux, filtres), tests de charge du LB
 - [ ] P5 : playbook Ansible « installer Docker + lancer cloud/ » sur une VM de test
