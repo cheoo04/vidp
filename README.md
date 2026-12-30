@@ -36,6 +36,7 @@ Raccourcis : `make up`, `make logs`, `make test-video`, `make down` (voir `Makef
 2. [Plan de travail et répartition des tâches](docs/02-plan-et-taches.md)
 3. [Travailler ensemble (git, Docker, sans clés AWS)](docs/03-travailler-ensemble.md)
 4. [Contrat d'API entre les services](docs/04-contrat-api.md)
+5. [Partie audio : langue et sous-titres](docs/05-audio.md)
 
 ## Structure
 
@@ -43,8 +44,8 @@ Raccourcis : `make up`, `make logs`, `make test-video`, `make down` (voir `Makef
 services/            pipeline LOCAL (un dossier = un container)
   orchestrator/        surveille data/input, enchaîne les étapes, envoie au cloud
   downscale/           ffmpeg → 360p                       🚧 stub (copie sans réduire)
-  langident/           détection de langue (Whisper)       🚧 stub
-  subtitle/            sous-titres WebVTT (Whisper)        🚧 stub
+  langident/           détection de langue (Whisper)       ✅
+  subtitle/            sous-titres WebVTT (Whisper)        ✅
   animal/              détection d'animaux (YOLO)          🚧 stub
 cloud/               partie CLOUD
   production/          API qui stocke dans S3 + PostgreSQL 🚧 stub (disque + mémoire)
@@ -60,7 +61,7 @@ data/                dossier partagé des vidéos (ignoré par git)
 - [x] Pipeline de bout en bout avec stubs (dépôt → traitement → upload → API → page web)
 - [x] Orchestrateur
 - [ ] Downscale réel (ffmpeg)
-- [ ] LangIdent / Subtitle réels (Whisper)
+- [x] LangIdent / Subtitle réels (Whisper)
 - [ ] Animal detect réel (YOLO)
 - [ ] Cloud réel : production stateless (S3 + PostgreSQL), 2 répliques derrière le LB, page web finale
 - [ ] Déploiement Ansible + Kubernetes (+ Terraform si clés AWS)
