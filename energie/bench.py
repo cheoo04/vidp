@@ -14,6 +14,7 @@ import os
 import shutil
 import statistics
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -34,6 +35,22 @@ def appeler(client: httpx.Client, url: str, video: Path, mode: str | None = None
     return r.json()
 
 
+def attendre_services(client: httpx.Client, delai_max: int = 300):
+    """Attend que chaque service réponde à /health (le service animal met quelques secondes à charger YOLO)."""
+    for url in (DOWNSCALE_URL, ANIMAL_URL):
+        debut = time.monotonic()
+        while True:
+            try:
+                if client.get(f"{url}/health", timeout=5).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            if time.monotonic() - debut > delai_max:
+                sys.exit(f"{url} ne répond pas après {delai_max} s : vérifiez « docker compose ps »")
+            print(f"en attente de {url} ...", flush=True)
+            time.sleep(3)
+
+
 def moyenne(mesures: list[dict], cle: str) -> float:
     return statistics.mean(m[cle] for m in mesures)
 
@@ -44,6 +61,7 @@ def main():
         sys.exit("Aucune vidéo : copiez vos 3 vidéos test dans data/bench/")
     lignes = []
     with httpx.Client() as client:
+        attendre_services(client)
         # 1er appel pour rien : on ne mesure pas le « réveil » des services
         appeler(client, ANIMAL_URL, videos[0], "eco")
         for video in videos:

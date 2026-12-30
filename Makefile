@@ -24,10 +24,9 @@ local-only:    ## pipeline seul, hors-ligne (résultats dans data/done/)
 cloud-only:    ## cloud seul
 	docker compose -f cloud/docker-compose.yml up --build
 
-bench:         ## mesures d'énergie avant/après (P3) sur les vidéos de data/bench/
+bench:         ## mesures d'énergie avant/après (P3) sur les vidéos de data/bench/ (après make up)
 	mkdir -p data/bench
-	docker compose -f services/docker-compose.yml run --rm --build -v "$$PWD/energie:/energie" \
-	  orchestrator python /energie/bench.py
+	docker compose run --rm --no-deps -v "$$PWD/energie:/energie" orchestrator python /energie/bench.py
 
 clean-data:    ## vide data/ (garde les dossiers)
 	find data -mindepth 2 -delete
