@@ -76,13 +76,15 @@ Mesures faites avec YOLOv8 nano ; YOLO11 nano, adopté ensuite, consomme encore 
 La puissance moyenne change peu (18 à 20 W) : l'économie vient surtout de la **durée**, divisée par 3 à 4,
 car il y a 10 fois moins d'images à analyser, et des images plus petites.
 
-**Qualité de la détection** (mode eco, celui du pipeline) :
+**Qualité de la détection** du pipeline (YOLO11n, mode eco) sur les 5 vidéos test :
 
 | Vidéo | Réalité | Détecté | |
 |---|---|---|---|
-| chien | 1 chien | dog ×1 | ✅ |
-| oiseau | 1 oiseau | bird ×1 | ✅ |
-| chat | 1 chat | cat ×1 + dog ×1 | ⚠️ le chat est aussi pris pour un chien |
+| chien | 1 chien | dog | ✅ |
+| oiseau | 1 oiseau | bird | ✅ |
+| chat3 | 1 chat sur un canapé | cat | ✅ |
+| chat | 1 chat | cat + dog | ⚠️ le chat est aussi pris pour un chien |
+| chat2 | 1 chat roux qui grimpe dans un arbre | bear | ❌ pris pour un ours |
 
 Avant le filtre de présence (4 s), on obtenait aussi un ours, un oiseau et un chat imaginaires,
 et l'oiseau était compté deux fois.
@@ -101,40 +103,70 @@ Chiffres d'Ultralytics ([comparatif officiel](https://docs.ultralytics.com/compa
 **mAP** = note de précision sur le jeu de test COCO ; **paramètres** = taille du modèle ;
 **FLOPs** = nombre de calculs pour une image, ce qui consomme l'énergie.
 
-**Nos mesures** (`make bench-modeles`, RAPL, 3 vidéos, détection seule, moyenne de 3 passages).
+**Nos mesures** (`make bench-modeles`, RAPL, 5 vidéos, détection seule, moyenne de 3 passages).
 « Bon animal » = % d'images où l'animal attendu est trouvé ; « erreur » = % d'images où une autre
 espèce est annoncée ; « vidéos ✅ » = résultat final exact. Détail par vidéo : `energie/modeles.md`.
 
 | Mode | Modèle | Énergie (vs YOLOv8n) | Bon animal | Erreur | Vidéos ✅ |
 |---|---|---|---|---|---|
-| eco | YOLOv8n | ×1,00 | 68 % | 19 % | 2/3 |
-| eco | **YOLO11n** | **×0,93** | **73 %** | **13 %** | 2/3 |
-| eco | YOLOv8s | ×2,02 | 84 % | 13 % | 2/3 |
-| perf | YOLOv8n | ×1,00 | 56 % | 3 % | 2/3 |
-| perf | YOLO11n | ×0,88 | 56 % | 13 % | 2/3 |
-| perf | YOLOv8s | ×2,19 | 80 % | 16 % | 2/3 |
+| eco | YOLOv8n | ×1,00 | 44 % | 12 % | 2/5 |
+| eco | **YOLO11n** | **×0,91** | **59 %** | 13 % | **3/5** |
+| eco | YOLOv8s | ×2,05 | 67 % | 13 % | 3/5 |
+| perf | YOLOv8n | ×1,00 | 55 % | 4 % | 3/5 |
+| perf | YOLO11n | ×0,91 | 54 % | 13 % | 3/5 |
+| perf | YOLOv8s | ×2,24 | 73 % | 13 % | 3/5 |
 
-Ce qu'on en retient :
+Par vidéo :
 
-- **YOLO11n remplace YOLOv8n dans le pipeline** : en mode eco il consomme 7 % de moins, trouve le bon
-  animal plus souvent (73 % contre 68 %) et se trompe moins (13 % contre 19 %).
-- **YOLOv8s double la consommation sans changer le résultat final** : il voit l'animal sur plus
-  d'images (84 %), mais les trois vidéos donnent la même réponse qu'avec un nano. Il ne vaut le coût que
-  si l'on a besoin de repérer un animal visible très peu de temps.
-- **Aucun des trois ne corrige la confusion chat/chien** sur `chat.mp4` (40 à 48 % d'images en erreur
-  pour tous) : cette vidéo est ambiguë pour tous les modèles entraînés sur COCO, gros ou petit.
-- **Le mode eco (320 px) ne détecte pas moins bien que le mode perf (640 px)** sur nos vidéos, où les
-  animaux sont en gros plan, et il coûte 2 à 3 fois moins d'énergie.
+| Vidéo | Contenu | YOLOv8n eco | YOLO11n eco | YOLOv8s eco |
+|---|---|---|---|---|
+| `chien.mp4` | un chien | ✅ dog | ✅ dog | ✅ dog |
+| `oiseau.mp4` | un oiseau | ✅ bird | ✅ bird | ✅ bird |
+| `chat3.mp4` | un chat sur un canapé | ❌ rien (chat vu 1 image sur 7) | ✅ cat | ✅ cat |
+| `chat.mp4` | un chat | ⚠️ cat + dog | ⚠️ cat + dog | ⚠️ cat + dog |
+| `chat2.mp4` | un chat roux qui grimpe dans un arbre | ❌ rien | ❌ bear | ⚠️ cat + bear |
 
-Limite de l'expérience : 3 vidéos seulement ; à confirmer sur davantage d'exemples.
+### Pourquoi les chats échouent
+
+Les modèles YOLO ont appris sur le jeu de photos **COCO**, où les chats sont surtout photographiés
+**à l'intérieur, de face, sur un canapé ou une table**. Nos vidéos sortent de ces habitudes :
+
+- `chat2.mp4` : un chat **roux**, vu de dos ou d'en bas, **accroché à un tronc** et caché en partie par
+  les branches ressemble aux photos d'**ours qui grimpent aux arbres** ; l'écorce grise et ridée est
+  prise pour un **éléphant** ;
+- `chat.mp4` : selon la posture, le chat ressemble à un chien (même taille, pelage, quatre pattes).
+
+**Vérification** : `chat3.mp4` a été choisi exprès pour ressembler aux photos COCO (chat d'intérieur,
+sur un canapé, bien éclairé). Résultat : **aucune erreur d'espèce** avec les trois modèles, et le chat est
+reconnu par YOLO11n et YOLOv8s. L'explication est donc confirmée.
+
+C'est un **biais des données d'entraînement** : un modèle reconnaît bien ce qui ressemble à ses
+exemples, mal les situations inhabituelles. Un modèle plus gros (YOLOv8s) ne corrige pas ce biais.
+
+### Ce qu'on en retient
+
+- **YOLO11n remplace YOLOv8n dans le pipeline** : en mode eco il consomme **9 % d'énergie en moins**,
+  trouve le bon animal plus souvent (59 % contre 44 % des images) et réussit **une vidéo de plus**
+  (3/5 contre 2/5 : `chat3.mp4`, que YOLOv8n rate).
+- **YOLOv8s ne se justifie pas pour VidP** : en mode eco il réussit **autant de vidéos que YOLO11n**
+  (3/5) pour **2,3 fois plus d'énergie** (×2,05 contre ×0,91). Il voit l'animal sur plus d'images, ce qui
+  ne servirait que pour repérer un animal visible très peu de temps.
+- **Le mode eco (320 px) peut perdre un petit animal** : sur `chat2.mp4`, YOLOv8n passe de 4 % (eco) à
+  36 % (perf) de bonnes images, car le chat est petit dans l'image quand il est sur une branche. Pour des
+  animaux en gros plan, eco détecte aussi bien que perf pour 2 à 3 fois moins d'énergie. Le gouverneur
+  arbitre donc aussi entre **énergie et justesse**, pas seulement entre énergie et vitesse.
+- **Pour améliorer la détection des chats**, la piste n'est pas un modèle plus gros mais un modèle
+  **réentraîné** (*fine-tuning*) sur des images proches de nos vidéos — hors du périmètre du projet.
+
+Limite de l'expérience : 5 vidéos seulement ; à confirmer sur davantage d'exemples.
 
 ## Limites connues
 
-- **Confusion chat/chien** : dans `chat.mp4`, le chat entier est vu comme un chien sur une dizaine
-  d'images (confiance jusqu'à 0,93). Aucun filtre ne peut le corriger, et le modèle plus gros (YOLOv8s)
-  fait la même erreur pour 2 fois plus d'énergie (voir la comparaison de modèles).
+- **Les chats sont mal reconnus** dès qu'ils sortent des situations habituelles des photos COCO :
+  confusion avec un chien (`chat.mp4`), avec un ours dans un arbre (`chat2.mp4`). Aucun filtre ne peut
+  le corriger, et le modèle plus gros (YOLOv8s) fait les mêmes erreurs pour 2 fois plus d'énergie.
 - 1 image toutes les 2 s peut rater un animal visible moins de 4 s.
-- En mode eco (320 px), un animal petit ou lointain peut ne pas être détecté.
+- En mode eco (320 px), un animal petit ou lointain peut ne pas être détecté (cas de `chat2.mp4`).
 - Sans RAPL (WSL2, VM), l'énergie est une estimation.
 
 ## Tester
