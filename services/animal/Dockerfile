@@ -6,7 +6,7 @@ RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/wh
  && pip install --no-cache-dir ultralytics==8.4.266 onnx onnxslim
 WORKDIR /models
 # dynamic=True : le même modèle accepte des images de 640 px (mode perf) et de 320 px (mode eco)
-RUN yolo export model=yolov8n.pt format=onnx dynamic=True imgsz=640
+RUN for m in yolov8n yolo11n yolov8s; do yolo export model=$m.pt format=onnx dynamic=True imgsz=640; done
 
 # Étape 2 : l'image finale, légère (ONNX Runtime au lieu de PyTorch -> moins de mémoire et d'énergie)
 FROM python:3.12-slim
@@ -16,8 +16,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 # Modèle inclus à la construction : le container démarre vite et sans internet
-COPY --from=export /models/yolov8n.onnx /models/yolov8n.onnx
-ENV YOLO_MODEL=/models/yolov8n.onnx
+# yolov8n (12 Mo, utilisé par le pipeline) + yolo11n (10 Mo) et yolov8s (43 Mo) pour energie/bench_modeles.py
+COPY --from=export /models/yolov8n.onnx /models/yolo11n.onnx /models/yolov8s.onnx /models/
 COPY *.py .
 EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]

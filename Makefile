@@ -1,5 +1,5 @@
 # Raccourcis. Usage : make <cible>
-.PHONY: up down logs ps test-video clean-data local-only cloud-only bench
+.PHONY: up down logs ps test-video clean-data local-only cloud-only bench bench-modeles
 
 up:            ## tout lancer (pipeline + cloud)
 	docker compose up --build -d
@@ -31,6 +31,11 @@ bench:         ## mesures d'énergie avant/après (P3) sur les vidéos de data/b
 	mkdir -p data/bench
 	docker compose $(RAPL) up -d --build downscale animal
 	docker compose $(RAPL) run --rm --no-deps -v "$$PWD/energie:/energie" orchestrator python /energie/bench.py
+
+bench-modeles: ## compare yolov8n, yolo11n et yolov8s (énergie + justesse) sur les vidéos de data/bench/
+	mkdir -p data/bench
+	docker compose $(RAPL) up -d --build downscale animal
+	docker compose $(RAPL) run --rm --no-deps -v "$$PWD/energie:/energie" orchestrator python /energie/bench_modeles.py
 
 clean-data:    ## vide data/ (garde les dossiers)
 	find data -mindepth 2 -delete

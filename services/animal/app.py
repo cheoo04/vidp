@@ -18,7 +18,10 @@ from energie import MesureEnergie
 
 app = FastAPI(title="vidp-animal")
 
-MODELE = os.getenv("YOLO_MODEL", "/models/yolov8n.onnx")
+# Modèles inclus dans l'image (fichiers /models/<nom>.onnx) :
+#   yolov8n = nano, défaut du pipeline | yolo11n = nano plus récent | yolov8s = small, ~3x plus gros
+DOSSIER_MODELES = Path(os.getenv("YOLO_DIR", "/models"))
+MODELE_DEFAUT = os.getenv("YOLO_MODEL_NAME", "yolov8n")
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 CONF_MIN = float(os.getenv("CONF_MIN", "0.5"))  # on ignore les détections moins sûres que 50 %
 SEUIL_FILE = int(os.getenv("SEUIL_FILE", "3"))  # plus de 3 vidéos en attente -> mode perf
@@ -43,15 +46,19 @@ PROFILS = {
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".webm", ".avi"}
 
 # Une session ONNX par nombre de threads, créée une seule fois (charger le modèle coûte cher)
-_sessions: dict[int, ort.InferenceSession] = {}
+_sessions: dict[tuple[str, int], ort.InferenceSession] = {}
 
 
-def session(threads: int) -> ort.InferenceSession:
-    if threads not in _sessions:
+def session(threads: int, modele: str = MODELE_DEFAUT) -> ort.InferenceSession:
+    cle = (modele, threads)
+    if cle not in _sessions:
+        fichier = DOSSIER_MODELES / f"{modele}.onnx"
+        if not modele.replace("yolo", "").isalnum() or not fichier.is_file():
+            raise HTTPException(400, f"modèle inconnu : {fichier.name}")
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
-        _sessions[threads] = ort.InferenceSession(MODELE, options, providers=["CPUExecutionProvider"])
-    return _sessions[threads]
+        _sessions[cle] = ort.InferenceSession(str(fichier), options, providers=["CPUExecutionProvider"])
+    return _sessions[cle]
 
 
 @app.on_event("startup")
@@ -121,8 +128,10 @@ def detecter_image(image: np.ndarray, sess: ort.InferenceSession) -> list[tuple[
     return [(COCO_ANIMALS[int(classes[i])], float(confiances[i])) for i in gardees]
 
 
-def analyser(video: Path, profil: dict) -> dict:
-    sess, fps = session(profil["threads"]), profil["fps"]
+def analyser(video: Path, profil: dict, modele: str = MODELE_DEFAUT) -> tuple[dict, list]:
+    """Renvoie (metadata, détail) ; détail = liste, image par image, des animaux vus (avant filtre)."""
+    sess, fps = session(profil["threads"], modele), profil["fps"]
+    detail: list[list[str]] = []
     vus: dict[str, dict] = {}  # par animal : images où il est vu, nb d'individus, confiance, 1re apparition
     n = 0
     for n, image in enumerate(images(video, fps, profil["imgsz"]), start=1):
@@ -130,6 +139,7 @@ def analyser(video: Path, profil: dict) -> dict:
         par_animal: dict[str, list[float]] = {}
         for nom, conf in detecter_image(image, sess):
             par_animal.setdefault(nom, []).append(conf)
+        detail.append(sorted(par_animal))
         for nom, confs in par_animal.items():
             log.info("%s t=%5.1fs %s x%d (confiance max %.2f)", video.parent.name, seconde, nom,
                      len(confs), max(confs))
@@ -151,7 +161,7 @@ def analyser(video: Path, profil: dict) -> dict:
         animaux.append({"label": nom, "count": compte, "first_seen_s": a["debut"],
                         "max_confidence": round(a["max_conf"], 2)})
     animaux.sort(key=lambda a: -a["max_confidence"])
-    return {"animals": animaux, "frames_analyzed": n}
+    return {"animals": animaux, "frames_analyzed": n}, detail
 
 
 class Job(BaseModel):
@@ -166,20 +176,23 @@ def health():
 
 
 @app.post("/process")
-def process(job: Job, mode: str | None = None):
-    # `mode` (naif / perf / eco) est optionnel : l'orchestrateur ne l'envoie pas, energie/bench.py oui
+def process(job: Job, mode: str | None = None, modele: str | None = None):
+    # `mode` (naif / perf / eco) et `modele` (yolov8n / yolo11n / yolov8s) sont optionnels : l'orchestrateur ne les envoie pas,
+    # les scripts de energie/ oui
     src = Path(job.video)
     if not src.is_file():
         raise HTTPException(404, f"vidéo introuvable : {src}")
     t0 = time.monotonic()
     mode = choisir_mode(mode)
     with MesureEnergie() as mesure:
-        metadata = analyser(src, PROFILS[mode])
+        metadata, detail = analyser(src, PROFILS[mode], modele or MODELE_DEFAUT)
     return {
         "service": "animal",
         "outputs": {},
         "metadata": metadata,
         "duration_ms": int((time.monotonic() - t0) * 1000),
         "stub": False,
-        "energy": {"mode": mode, **mesure.resultat()},  # champ en plus, ignoré par l'orchestrateur
+        # champs en plus, ignorés par l'orchestrateur, lus par energie/bench*.py
+        "energy": {"mode": mode, "model": modele or MODELE_DEFAUT, **mesure.resultat()},
+        "detail": detail,
     }
