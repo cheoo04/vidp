@@ -46,7 +46,7 @@ services/            pipeline LOCAL (un dossier = un container)
   downscale/           ffmpeg → 360p                       🚧 stub (copie sans réduire)
   langident/           détection de langue (Whisper)       ✅
   subtitle/            sous-titres WebVTT (Whisper)        ✅
-  animal/              détection d'animaux (YOLO)          🚧 stub
+  animal/              détection d'animaux (YOLO)          ✅
 cloud/               partie CLOUD
   production/          API qui stocke dans S3 + PostgreSQL 🚧 stub (disque + mémoire)
   lb/                  load balancer nginx                 🚧 stub (1 seul serveur)
@@ -60,9 +60,9 @@ data/                dossier partagé des vidéos (ignoré par git)
 
 - [x] Pipeline de bout en bout avec stubs (dépôt → traitement → upload → API → page web)
 - [x] Orchestrateur
-- [ ] Downscale réel (ffmpeg)
+- [x] Downscale réel (ffmpeg)
 - [x] LangIdent / Subtitle réels (Whisper)
-- [ ] Animal detect réel (YOLO)
+- [x] Animal detect réel (YOLO)
 - [ ] Cloud réel : production stateless (S3 + PostgreSQL), 2 répliques derrière le LB, page web finale
 - [ ] Déploiement Ansible + Kubernetes (+ Terraform si clés AWS)
 - [ ] Monitoring + mesures d'énergie
