@@ -1,19 +1,133 @@
-"""Service Animal detect : détecte les animaux présents dans la vidéo.
+"""Service Animal detect : détecte les animaux présents dans la vidéo avec YOLOv8 nano (ONNX Runtime).
 
->>> STUB : renvoie une liste vide. À remplacer (voir TODO). <<<
-Contrat : docs/04-contrat-api.md
+Contrat : docs/04-contrat-api.md — Explications : docs/06-vision-energie.md
 """
+import os
+import subprocess
 import time
 from pathlib import Path
 
+import numpy as np
+import onnxruntime as ort
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from energie import MesureEnergie
+
 app = FastAPI(title="vidp-animal")
 
-# Classes « animaux » du jeu de données COCO (celui sur lequel YOLO est entraîné)
-COCO_ANIMALS = {"bird", "cat", "dog", "horse", "sheep", "cow",
-                "elephant", "bear", "zebra", "giraffe"}
+MODELE = os.getenv("YOLO_MODEL", "/models/yolov8n.onnx")
+DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
+CONF_MIN = float(os.getenv("CONF_MIN", "0.5"))  # on ignore les détections moins sûres que 50 %
+SEUIL_FILE = int(os.getenv("SEUIL_FILE", "3"))  # plus de 3 vidéos en attente -> mode perf
+
+# Classes « animaux » du jeu de données COCO (les 80 objets que YOLO connaît) : numéro -> nom
+COCO_ANIMALS = {14: "bird", 15: "cat", 16: "dog", 17: "horse", 18: "sheep",
+                19: "cow", 20: "elephant", 21: "bear", 22: "zebra", 23: "giraffe"}
+
+# GOUVERNEUR D'ÉNERGIE : 3 profils de réglages. fps = images analysées par seconde de vidéo,
+# imgsz = taille de l'image donnée à YOLO, threads = cœurs utilisés (0 = tous).
+PROFILS = {
+    "naif": {"fps": 5.0, "imgsz": 640, "threads": 0},  # référence « avant optimisation »
+    "perf": {"fps": 0.5, "imgsz": 640, "threads": 0},  # 1 image / 2 s, tous les cœurs : rapide
+    "eco":  {"fps": 0.5, "imgsz": 320, "threads": 1},  # 1 image / 2 s, petite image, 1 cœur : économe
+}
+VIDEO_EXT = {".mp4", ".mkv", ".mov", ".webm", ".avi"}
+
+# Une session ONNX par nombre de threads, créée une seule fois (charger le modèle coûte cher)
+_sessions: dict[int, ort.InferenceSession] = {}
+
+
+def session(threads: int) -> ort.InferenceSession:
+    if threads not in _sessions:
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads
+        _sessions[threads] = ort.InferenceSession(MODELE, options, providers=["CPUExecutionProvider"])
+    return _sessions[threads]
+
+
+@app.on_event("startup")
+def charger_modele():
+    for p in PROFILS.values():
+        session(p["threads"])
+
+
+def choisir_mode(force: str | None) -> str:
+    """Mode demandé > variable ENERGY_MODE > choix automatique selon la file d'attente."""
+    for mode in (force, os.getenv("ENERGY_MODE")):
+        if mode in PROFILS:
+            return mode
+    dossier = DATA_DIR / "input"
+    en_attente = sum(1 for f in dossier.iterdir() if f.suffix.lower() in VIDEO_EXT) if dossier.is_dir() else 0
+    return "perf" if en_attente > SEUIL_FILE else "eco"
+
+
+def images(video: Path, fps: float, taille: int):
+    """Extrait `fps` images par seconde avec ffmpeg, déjà mises au format carré attendu par YOLO
+    (réduites puis complétées par des bandes grises : « letterbox »). Donne des tableaux taille x taille x 3."""
+    filtre = (f"fps={fps},scale={taille}:{taille}:force_original_aspect_ratio=decrease,"
+              f"pad={taille}:{taille}:(ow-iw)/2:(oh-ih)/2:color=0x727272")
+    proc = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(video), "-vf", filtre,
+                             "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    octets = taille * taille * 3
+    while (brut := proc.stdout.read(octets)) and len(brut) == octets:
+        yield np.frombuffer(brut, np.uint8).reshape(taille, taille, 3)
+    erreur = proc.stderr.read().decode()
+    if proc.wait() != 0:
+        raise HTTPException(422, f"vidéo illisible : {erreur.strip()[-300:]}")
+
+
+def nms(boites: np.ndarray, scores: np.ndarray, seuil: float = 0.45) -> list[int]:
+    """Non-Maximum Suppression : quand plusieurs boîtes entourent le même animal, on garde la meilleure."""
+    ordre, gardees = scores.argsort()[::-1], []
+    while ordre.size:
+        i = ordre[0]
+        gardees.append(i)
+        x1 = np.maximum(boites[i, 0], boites[ordre[1:], 0])
+        y1 = np.maximum(boites[i, 1], boites[ordre[1:], 1])
+        x2 = np.minimum(boites[i, 2], boites[ordre[1:], 2])
+        y2 = np.minimum(boites[i, 3], boites[ordre[1:], 3])
+        inter = np.clip(x2 - x1, 0, None) * np.clip(y2 - y1, 0, None)
+        aire = lambda b: (b[..., 2] - b[..., 0]) * (b[..., 3] - b[..., 1])  # noqa: E731
+        recouvrement = inter / (aire(boites[i]) + aire(boites[ordre[1:]]) - inter + 1e-9)
+        ordre = ordre[1:][recouvrement < seuil]
+    return gardees
+
+
+def detecter_image(image: np.ndarray, sess: ort.InferenceSession) -> list[tuple[str, float]]:
+    """Renvoie [(nom_animal, confiance), ...] pour une image."""
+    x = image.astype(np.float32).transpose(2, 0, 1)[None] / 255.0  # (1, 3, H, W), valeurs 0..1
+    sortie = sess.run(None, {sess.get_inputs()[0].name: x})[0][0].T  # (N, 84) : 4 coord. + 80 scores
+    classes = sortie[:, 4:].argmax(1)
+    confiances = sortie[:, 4:].max(1)
+    garde = (confiances >= CONF_MIN) & np.isin(classes, list(COCO_ANIMALS))
+    if not garde.any():
+        return []
+    cx, cy, w, h = sortie[garde, :4].T
+    boites = np.stack([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], 1)
+    classes, confiances = classes[garde], confiances[garde]
+    # NMS par classe : on décale les boîtes de chaque classe pour qu'elles ne se mélangent pas
+    gardees = nms(boites + classes[:, None] * 10_000, confiances)
+    return [(COCO_ANIMALS[int(classes[i])], float(confiances[i])) for i in gardees]
+
+
+def analyser(video: Path, profil: dict) -> dict:
+    sess = session(profil["threads"])
+    trouves: dict[str, dict] = {}
+    n = 0
+    for n, image in enumerate(images(video, profil["fps"], profil["imgsz"]), start=1):
+        seconde = round((n - 1) / profil["fps"], 1)
+        par_animal: dict[str, list[float]] = {}
+        for nom, conf in detecter_image(image, sess):
+            par_animal.setdefault(nom, []).append(conf)
+        for nom, confs in par_animal.items():
+            a = trouves.setdefault(nom, {"label": nom, "count": 0, "first_seen_s": seconde,
+                                         "max_confidence": 0.0})
+            a["count"] = max(a["count"], len(confs))  # nb max d'individus visibles en même temps
+            a["max_confidence"] = round(max(a["max_confidence"], *confs), 2)
+    animaux = sorted(trouves.values(), key=lambda a: -a["max_confidence"])
+    return {"animals": animaux, "frames_analyzed": n}
 
 
 class Job(BaseModel):
@@ -28,25 +142,20 @@ def health():
 
 
 @app.post("/process")
-def process(job: Job):
+def process(job: Job, mode: str | None = None):
+    # `mode` (naif / perf / eco) est optionnel : l'orchestrateur ne l'envoie pas, energie/bench.py oui
     src = Path(job.video)
     if not src.is_file():
         raise HTTPException(404, f"vidéo introuvable : {src}")
     t0 = time.monotonic()
-
-    # TODO (responsable vision) : vraie détection. Piste conseillée :
-    #  1. extraire 1 image toutes les 2 s :  ffmpeg -i video -vf fps=0.5 frame_%04d.jpg
-    #  2. lancer un détecteur léger (YOLOv8n / YOLO11n, idéalement exporté en ONNX
-    #     et exécuté avec onnxruntime : beaucoup plus léger que PyTorch -> moins d'énergie)
-    #  3. garder les détections dont le label est dans COCO_ANIMALS et confiance > 0.5
-    #  4. agréger par label : count, first_seen_s, max_confidence
-    animals: list[dict] = []
-    frames_analyzed = 0
-
+    mode = choisir_mode(mode)
+    with MesureEnergie() as mesure:
+        metadata = analyser(src, PROFILS[mode])
     return {
         "service": "animal",
         "outputs": {},
-        "metadata": {"animals": animals, "frames_analyzed": frames_analyzed},
+        "metadata": metadata,
         "duration_ms": int((time.monotonic() - t0) * 1000),
-        "stub": True,
+        "stub": False,
+        "energy": {"mode": mode, **mesure.resultat()},  # champ en plus, ignoré par l'orchestrateur
     }
