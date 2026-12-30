@@ -1,4 +1,4 @@
-"""Service Animal detect : détecte les animaux présents dans la vidéo avec YOLOv8 nano (ONNX Runtime).
+"""Service Animal detect : détecte les animaux présents dans la vidéo avec YOLO11 nano (ONNX Runtime).
 
 Contrat : docs/04-contrat-api.md — Explications : docs/06-vision-energie.md
 """
@@ -19,9 +19,10 @@ from energie import MesureEnergie
 app = FastAPI(title="vidp-animal")
 
 # Modèles inclus dans l'image (fichiers /models/<nom>.onnx) :
-#   yolov8n = nano, défaut du pipeline | yolo11n = nano plus récent | yolov8s = small, ~3x plus gros
+#   yolo11n = nano récent, DÉFAUT du pipeline (le plus économe et le plus juste des nano, voir
+#   docs/06-vision-energie.md) | yolov8n = nano précédent | yolov8s = small, ~3x plus gros
 DOSSIER_MODELES = Path(os.getenv("YOLO_DIR", "/models"))
-MODELE_DEFAUT = os.getenv("YOLO_MODEL_NAME", "yolov8n")
+MODELE_DEFAUT = os.getenv("YOLO_MODEL_NAME", "yolo11n")
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 CONF_MIN = float(os.getenv("CONF_MIN", "0.5"))  # on ignore les détections moins sûres que 50 %
 SEUIL_FILE = int(os.getenv("SEUIL_FILE", "3"))  # plus de 3 vidéos en attente -> mode perf

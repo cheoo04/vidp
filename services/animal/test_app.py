@@ -75,7 +75,7 @@ def test_filtre_fausses_detections_et_comptage(monkeypatch):
     # un « chien » n'apparaît que sur 1 image (erreur de YOLO) ; une fois le chat est compté 2 fois.
     script = [[("cat", 0.9)]] * 4 + [[("cat", 0.8), ("cat", 0.6)]] + [[("cat", 0.7), ("dog", 0.55)]] \
         + [[("cat", 0.9)]] * 4
-    monkeypatch.setattr(app, "session", lambda threads, modele="yolov8n": None)
+    monkeypatch.setattr(app, "session", lambda threads, modele="yolo11n": None)
     monkeypatch.setattr(app, "images", lambda video, fps, taille: iter(range(len(script))))
     monkeypatch.setattr(app, "detecter_image", lambda image, sess: script[image])
     res, detail = app.analyser(app.Path("/x/job/v.mp4"), app.PROFILS["eco"])

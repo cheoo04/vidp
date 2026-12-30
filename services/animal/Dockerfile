@@ -1,4 +1,4 @@
-# Étape 1 (jetée après) : on convertit YOLOv8 nano au format ONNX avec ultralytics + PyTorch.
+# Étape 1 (jetée après) : on convertit les modèles YOLO au format ONNX avec ultralytics + PyTorch.
 # Ces outils sont lourds (~1 Go) : ils ne restent PAS dans l'image finale.
 FROM python:3.12-slim AS export
 RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/*
@@ -16,7 +16,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 # Modèle inclus à la construction : le container démarre vite et sans internet
-# yolov8n (12 Mo, utilisé par le pipeline) + yolo11n (10 Mo) et yolov8s (43 Mo) pour energie/bench_modeles.py
+# yolo11n (10 Mo, utilisé par le pipeline) + yolov8n (12 Mo) et yolov8s (43 Mo) pour energie/bench_modeles.py
 COPY --from=export /models/yolov8n.onnx /models/yolo11n.onnx /models/yolov8s.onnx /models/
 COPY *.py .
 EXPOSE 8000
