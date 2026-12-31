@@ -38,7 +38,7 @@ Chaque rôle écrit **sa section** dans le README / la doc et **la présente** d
 - [ ] P3 : animal avec YOLO nano (ONNX Runtime), 1 image / 2 s
 - [ ] P3 : premières mesures d'énergie (RAPL / powerstat) sur une vidéo de référence
 - [x] P4 : production stateless : fichiers dans S3 (SeaweedFS), index dans DynamoDB (boto3)
-- [ ] P4 : 2 répliques derrière le LB, en-tête `X-Served-By`
+- [x] P4 : 2 répliques derrière le LB, en-tête `X-Served-By`
 - [ ] P4 : page viewer finalisée (lecteur + sous-titres, langue, animaux, filtres), tests de charge du LB
 - [ ] P5 : playbook Ansible « installer Docker + lancer cloud/ » sur une VM de test
 - [ ] P1 : gestion des erreurs, tests automatiques (pytest) de l'orchestrateur
