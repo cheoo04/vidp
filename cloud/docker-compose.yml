@@ -1,25 +1,68 @@
 # Partie CLOUD : en vrai, ces services tournent sur des VMs (AWS EC2 ou machines du prof).
 # Ici on peut tout lancer sur une seule machine pour développer.
 #
-# >>> Version minimale (stub). <<<
-# TODO (responsable cloud applicatif, P4) :
-#   - ajouter PostgreSQL (image postgres:16-alpine) et MinIO, un « faux S3 » local
-#     qui parle le même protocole qu'AWS S3 (image minio/minio), avec leurs volumes ;
-#   - passer production à 2 répliques (deploy: replicas: 2) une fois qu'elle est stateless.
+# Le stockage imite AWS : SeaweedFS remplace S3, DynamoDB Local remplace DynamoDB.
+# Sur le vrai AWS : pas de services s3 ni dynamodb, S3_ENDPOINT et DYNAMODB_ENDPOINT vides, vraies clés.
+#
+# TODO (responsable cloud applicatif, P4) : passer production à 2 répliques (deploy: replicas: 2).
 services:
+  s3:
+    image: chrislusf/seaweedfs:4.59
+    # « mini » = tout SeaweedFS dans un seul processus ; on éteint ce qui ne sert pas.
+    command: mini -ip=s3 -webdav=false -admin.ui=false -mq.broker=false -s3.port.iceberg=0 -master.telemetry=false
+    environment: &aws-keys   # clés de développement ; les vraies viennent de l'environnement ou d'un .env
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-vidp}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-vidp-dev-secret}
+    volumes: ["s3-data:/data"]
+    restart: on-failure
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://localhost:8333/healthz"]
+      interval: 3s
+      retries: 20
+
+  dynamodb:
+    image: amazon/dynamodb-local:3.3.2
+    user: root               # le volume Docker appartient à root
+    command: -jar DynamoDBLocal.jar -sharedDb -dbPath /data
+    volumes: ["dynamodb-data:/data"]
+    restart: on-failure
+    healthcheck:             # une requête non signée reçoit 400 : ça suffit à prouver qu'il répond
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://localhost:8000"]
+      interval: 3s
+      retries: 20
+
   production:
     build: ./production
+    environment:
+      <<: *aws-keys
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+      S3_ENDPOINT: ${S3_ENDPOINT-http://s3:8333}
+      S3_BUCKET: ${S3_BUCKET:-vidp}
+      DYNAMODB_ENDPOINT: ${DYNAMODB_ENDPOINT-http://dynamodb:8000}
+      DYNAMODB_TABLE: ${DYNAMODB_TABLE:-videos}
+    depends_on:
+      s3: {condition: service_healthy}
+      dynamodb: {condition: service_healthy}
     restart: on-failure
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 5s
+      retries: 12
 
   lb:
     image: nginx:1.27-alpine
     volumes: ["./lb/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
-    depends_on: [production]
-    ports: ["8000:80"]      # API du cloud : http://localhost:8000
+    depends_on:
+      production: {condition: service_healthy}
+    ports: ["${LB_PORT:-8000}:80"]          # API du cloud : http://localhost:8000
 
   viewer:
     build: ./viewer
     environment:
       LB_URL: http://lb:80
     depends_on: [lb]
-    ports: ["8080:80"]      # page web publique : http://localhost:8080
+    ports: ["${VIEWER_PORT:-8080}:80"]      # page web publique : http://localhost:8080
+
+volumes:
+  s3-data:
+  dynamodb-data:

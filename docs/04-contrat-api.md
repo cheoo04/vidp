@@ -17,6 +17,7 @@ Tous les services du pipeline local voient le **même dossier** monté en `/data
 │   ├── subtitles.vtt     (écrit par subtitle)
 │   └── metadata.json     (écrit par l'orchestrateur à la fin)
 ├── done/<job_id>/    ← jobs terminés (déplacés par l'orchestrateur)
+├── pending_upload/  ← jobs terminés mais pas encore uploadés (déplacés par l'orchestrateur)
 └── failed/<job_id>/  ← jobs en erreur (+ error.txt)
 ```
 
@@ -107,4 +108,11 @@ Base : `CLOUD_URL` (ex. `http://<ip-du-load-balancer>:8000`).
 Chaque réponse porte un en-tête `X-Served-By: <hostname>` pour **prouver le load balancing** pendant la démo.
 
 Stockage : fichiers dans un bucket **S3** (`<job_id>/video.mp4`, `<job_id>/subtitles.vtt`,
-`<job_id>/metadata.json`), index dans une base **PostgreSQL** (table `videos`).
+`<job_id>/metadata.json`), index dans une base **DynamoDB** (table `videos`, clé `job_id`).
+En local : SeaweedFS (compatible S3) et DynamoDB Local.
+
+Précisions :
+- renvoyer une vidéo avec le même `job_id` la remplace, sans créer de doublon ;
+- une vidéo `done` le reste : un statut arrivé en retard est ignoré (la réponse contient alors `"status": "done"`) ;
+- `/videos/{job_id}/video` accepte l'en-tête `Range` (réponse 206), pour avancer dans la vidéo ;
+- `503` = stockage indisponible, on peut réessayer plus tard.

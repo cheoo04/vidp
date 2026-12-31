@@ -109,8 +109,13 @@ def process(client: httpx.Client, src: Path):
         (job_dir / "metadata.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False))
         if CLOUD_URL:
             notify_cloud(client, job_id, src.name, "processing", "upload")
-            upload_to_cloud(client, job_dir, metadata)
-            log.info("  envoyé au cloud")
+            try :
+                upload_to_cloud(client, job_dir, metadata)
+                log.info("envoyé au cloud")
+            except httpx.HTTPError as e :
+                log.warning("cloud injoignable pour l'envoi (%s) et mis en attente : %s", job_id, e)
+                shutil.move(job_dir, DATA_DIR / "pending_upload" / job_id)
+                return       
         shutil.move(job_dir, DATA_DIR / "done" / job_id)
         log.info("job %s terminé", job_id)
     except Exception as e:  # on isole chaque vidéo : une erreur ne doit pas arrêter le pipeline
@@ -119,14 +124,27 @@ def process(client: httpx.Client, src: Path):
         notify_cloud(client, job_id, src.name, "failed", None)
         shutil.move(job_dir, DATA_DIR / "failed" / job_id)
 
+def retry_pending_uploads(client):
+    if CLOUD_URL:
+        for d in sorted((DATA_DIR / "pending_upload").iterdir()):
+            job_id = d.name
+            metadata = json.loads((d / "metadata.json").read_text())
+            try :
+                upload_to_cloud(client, d, metadata)
+                shutil.move(d, DATA_DIR / "done" / job_id)
+                log.info("job %s finalement envoyé au cloud", job_id)
+            except httpx.HTTPError as e :
+                log.warning("cloud toujours injoignable pour l'envoi (%s) et mis en attente : %s", job_id, e)
+                return
 
 def main():
-    for d in ("input", "work", "done", "failed"):
+    for d in ("input", "work", "done", "failed", "pending_upload"):
         (DATA_DIR / d).mkdir(parents=True, exist_ok=True)
     log.info("surveillance de %s/input (cloud : %s)", DATA_DIR, CLOUD_URL or "hors-ligne")
     sizes: dict[Path, int] = {}
     with httpx.Client() as client:
         while True:
+            retry_pending_uploads(client)
             for f in sorted((DATA_DIR / "input").iterdir()):
                 if f.suffix.lower() not in VIDEO_EXT:
                     continue

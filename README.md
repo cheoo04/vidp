@@ -10,7 +10,7 @@ data/input ─► orchestrator ─► downscale ─► langident ─► subtitle
                                                                             │ HTTP
    page web (Apache) ◄── production ×2 ◄── load balancer (nginx) ◄──────────┘
                               │
-                     S3 (MinIO) + PostgreSQL
+                     S3 (SeaweedFS) + DynamoDB
 ```
 
 ## Démarrage rapide
@@ -49,7 +49,7 @@ services/            pipeline LOCAL (un dossier = un container)
   subtitle/            sous-titres WebVTT (Whisper)        ✅
   animal/              détection d'animaux (YOLO, ONNX)    ✅
 cloud/               partie CLOUD
-  production/          API qui stocke dans S3 + PostgreSQL 🚧 stub (disque + mémoire)
+  production/          API qui stocke dans S3 + DynamoDB   ✅
   lb/                  load balancer nginx                 🚧 stub (1 seul serveur)
   viewer/              page web Apache                     🚧 stub (liste brute)
 deploy/              ansible/ · k8s/ · terraform/          🚧 à faire
@@ -64,7 +64,12 @@ data/                dossier partagé des vidéos (ignoré par git)
 - [x] Orchestrateur
 - [x] Downscale réel (ffmpeg)
 - [x] LangIdent / Subtitle réels (Whisper)
+feat/vision-energie
 - [x] Animal detect réel (YOLO)
 - [ ] Cloud réel : production stateless (S3 + PostgreSQL), 2 répliques derrière le LB, page web finale
+- [ ] Animal detect réel (YOLO)
+- [x] Production stateless (S3 + DynamoDB)
+- [ ] 2 répliques derrière le LB, page web finale
+main
 - [ ] Déploiement Ansible + Kubernetes (+ Terraform si clés AWS)
 - [ ] Monitoring + mesures d'énergie

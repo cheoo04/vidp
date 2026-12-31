@@ -27,7 +27,7 @@ C'est un projet « **hybride** » : une partie tourne en local, une partie dans 
 │                   ├─► 2. langident (Whisper)│        │   production  production   (2 VMs ou +)      │
 │                   ├─► 3. subtitle  (Whisper)│        │       │  « combine et enregistre »           │
 │                   └─► 4. animal    (YOLO)   │        │       ▼                                      │
-│                                             │        │   S3 (fichiers) + PostgreSQL (métadonnées)   │
+│                                             │        │   S3 (fichiers) + DynamoDB (métadonnées)     │
 │  « Local video store » = dossier data/      │        │       ▲                                      │
 │                                             │        │   viewer (Apache) ◄── navigateur du public   │
 │  + gouverneur d'énergie + monitoring eBPF   │        │                                              │
@@ -45,7 +45,7 @@ C'est un projet « **hybride** » : une partie tourne en local, une partie dans 
 | Local video store | le dossier partagé `data/` | `data/` |
 | Load Balancer | nginx qui répartit les requêtes entre les VMs production | `cloud/lb` |
 | Video Production (VM) | API qui reçoit vidéo + métadonnées et les range dans S3 + la base | `cloud/production` |
-| Amazon S3 + DynamoDB | stockage des fichiers + base de métadonnées. Sans AWS : **MinIO** (faux S3) + **PostgreSQL** | `cloud/docker-compose.yml` |
+| Amazon S3 + DynamoDB | stockage des fichiers + base de métadonnées. Sans AWS : **SeaweedFS** (faux S3) + **DynamoDB Local** | `cloud/docker-compose.yml` |
 | Video Viewer Page VM (Apache2) | page web publique : vidéos traitées + métadonnées + celles en cours | `cloud/viewer` |
 | Energy optimizer governor | réglage de la politique CPU pour consommer moins | `monitoring/` |
 | EBPF/Grafana Pkt/s | mesure du trafic réseau (paquets/s) affichée dans Grafana | `monitoring/` |
@@ -107,9 +107,10 @@ Exemples dans le dossier du prof : `deployment.yaml`, `loadbalancer.yaml`.*
 - **EC2** = les VMs d'AWS. **S3** = stockage de fichiers (« objets ») dans des « buckets ».
   **DynamoDB** = base de données NoSQL d'AWS.
 - **Nous n'avons pas de clés AWS.** Solution : on utilise des équivalents qui parlent **le même
-  protocole** — **MinIO** imite S3 à l'identique (même code Python `boto3`), et PostgreSQL remplace
-  DynamoDB (le sujet autorise « ou BD simple »). Le jour où on a AWS, on change **seulement des
-  variables d'environnement** (`S3_ENDPOINT`, clés) et le code ne bouge pas.
+  protocole** — **SeaweedFS** imite S3 et **DynamoDB Local** (fourni par Amazon) imite DynamoDB, avec
+  le même code Python `boto3`. Le jour où on a AWS, on change **seulement des variables
+  d'environnement** (`S3_ENDPOINT`, `DYNAMODB_ENDPOINT`, clés) et le code ne bouge pas.
+  (Pas MinIO : ses images Docker ne sont plus téléchargeables publiquement.)
 
 ### 3.7 Load balancer (répartiteur de charge)
 Un serveur placé devant plusieurs copies d'un service, qui distribue les requêtes entre elles.
@@ -168,7 +169,7 @@ utiliser les **plus petits modèles** (Whisper tiny, YOLO nano), n'analyser qu'*
 3. Il appelle `downscale` → `downscaled.mp4` (360p). Puis `langident` → `"fr"`.
    Puis `subtitle` → `subtitles.vtt`. Puis `animal` → `[{"label":"cat","count":4}]`.
 4. Il assemble `metadata.json` et envoie vidéo + sous-titres + métadonnées au **load balancer**.
-5. Une VM `production` reçoit, range les fichiers dans **S3** et une ligne dans **PostgreSQL**.
+5. Une VM `production` reçoit, range les fichiers dans **S3** et une ligne dans **DynamoDB**.
 6. La page **viewer** interroge l'API toutes les 4 s et affiche la vidéo avec ses sous-titres,
    la langue et les animaux.
 
