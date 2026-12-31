@@ -72,19 +72,24 @@ def process(client: httpx.Client, src: Path):
     job_dir = DATA_DIR / "work" / job_id
     job_dir.mkdir(parents=True)
     source = job_dir / f"source{src.suffix.lower()}"
-    shutil.move(src, source)
-    log.info("nouveau job %s (%s)", job_id, src.name)
-
     metadata = {
         "job_id": job_id,
         "filename": src.name,
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "timings_ms": {},
     }
+    (job_dir / "metadata.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False))
+    shutil.move(src, source)
+    log.info("nouveau job %s (%s)", job_id, src.name)
+    run_job(client, job_dir, source, metadata)
+    
+def run_job(client: httpx.Client, job_dir: Path, source: Path, metadata: dict):
+    job_id = metadata["job_id"]
+    filename = metadata["filename"]
     video, language = str(source), None
     try:
         for name, url in STEPS:
-            notify_cloud(client, job_id, src.name, "processing", name)
+            notify_cloud(client, job_id, filename, "processing", name)
             payload = {"job_id": job_id, "video": video, "language": language}
             r = client.post(f"{url}/process", json=payload, timeout=1800)
             if r.status_code != 200:
@@ -108,7 +113,7 @@ def process(client: httpx.Client, src: Path):
 
         (job_dir / "metadata.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False))
         if CLOUD_URL:
-            notify_cloud(client, job_id, src.name, "processing", "upload")
+            notify_cloud(client, job_id, filename, "processing", "upload")
             try :
                 upload_to_cloud(client, job_dir, metadata)
                 log.info("envoyé au cloud")
@@ -121,7 +126,7 @@ def process(client: httpx.Client, src: Path):
     except Exception as e:  # on isole chaque vidéo : une erreur ne doit pas arrêter le pipeline
         log.error("job %s en échec : %s", job_id, e)
         (job_dir / "error.txt").write_text(str(e))
-        notify_cloud(client, job_id, src.name, "failed", None)
+        notify_cloud(client, job_id, filename, "failed", None)
         shutil.move(job_dir, DATA_DIR / "failed" / job_id)
 
 def retry_pending_uploads(client):
