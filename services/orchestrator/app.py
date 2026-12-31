@@ -134,6 +134,12 @@ def retry_pending_uploads(client):
                 shutil.move(d, DATA_DIR / "done" / job_id)
                 log.info("job %s finalement envoyé au cloud", job_id)
             except httpx.HTTPError as e :
+                if isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500 :
+                    log.error("job %s refusé par le cloud: %s", job_id, e)
+                    (d / "error.txt").write_text(str(e))
+                    notify_cloud(client, job_id, metadata["filename"], "failed", None)
+                    shutil.move(d, DATA_DIR / "failed" / job_id)
+                    continue
                 log.warning("cloud toujours injoignable pour l'envoi (%s) et mis en attente : %s", job_id, e)
                 return
 

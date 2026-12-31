@@ -38,4 +38,4 @@ bench-modeles: ## compare yolov8n, yolo11n et yolov8s (énergie + justesse) sur 
 	docker compose $(RAPL) run --rm --no-deps -v "$$PWD/energie:/energie" orchestrator python /energie/bench_modeles.py
 
 clean-data:    ## vide data/ (garde les dossiers)
-	find data -mindepth 2 -delete
+	find data -mindepth 2 ! -name .gitkeep -delete

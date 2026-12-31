@@ -1,6 +1,9 @@
 # Données vidéo (jamais dans git : trop lourd)
 data/*
 !data/.gitkeep
+!data/input/
+data/input/*
+!data/input/.gitkeep
 *.mp4
 *.mkv
 *.mov
