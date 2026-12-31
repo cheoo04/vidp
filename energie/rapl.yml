@@ -1,0 +1,8 @@
+# Surcouche Docker pour les MESURES RÉELLES d'énergie (Linux sur machine physique uniquement).
+# Docker cache le compteur RAPL aux containers ; on le remonte en lecture seule dans /rapl.
+# Utilisé automatiquement par `make bench` quand la machine a RAPL. Ne pas utiliser sous WSL/Mac.
+services:
+  downscale:
+    volumes: ["/sys/devices/virtual/powercap:/rapl:ro"]
+  animal:
+    volumes: ["/sys/devices/virtual/powercap:/rapl:ro"]
