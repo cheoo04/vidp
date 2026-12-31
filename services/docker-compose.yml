@@ -2,7 +2,7 @@
 # Déposez une vidéo dans ../data/input/ et regardez les logs de l'orchestrateur.
 x-service: &service
   volumes: ["../data:/data"]
-  restart: on-failure
+  restart: unless-stopped
 
 services:
   orchestrator:
