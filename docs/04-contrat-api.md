@@ -17,6 +17,7 @@ Tous les services du pipeline local voient le **même dossier** monté en `/data
 │   ├── subtitles.vtt     (écrit par subtitle)
 │   └── metadata.json     (écrit par l'orchestrateur à la fin)
 ├── done/<job_id>/    ← jobs terminés (déplacés par l'orchestrateur)
+├── pending_upload/  ← jobs terminés mais pas encore uploadés (déplacés par l'orchestrateur)
 └── failed/<job_id>/  ← jobs en erreur (+ error.txt)
 ```
 
