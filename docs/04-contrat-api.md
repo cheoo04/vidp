@@ -15,7 +15,7 @@ Tous les services du pipeline local voient le **même dossier** monté en `/data
 │   ├── source.mp4        (vidéo originale, déplacée par l'orchestrateur)
 │   ├── downscaled.mp4    (écrit par downscale)
 │   ├── subtitles.vtt     (écrit par subtitle)
-│   └── metadata.json     (écrit par l'orchestrateur à la fin)
+│   └── metadata.json     (écrit par l'orchestrateur dès le début, complété à la fin)
 ├── done/<job_id>/    ← jobs terminés (déplacés par l'orchestrateur)
 ├── pending_upload/  ← jobs terminés mais pas encore uploadés (déplacés par l'orchestrateur)
 └── failed/<job_id>/  ← jobs en erreur (+ error.txt)
@@ -48,7 +48,7 @@ Chaque service est un serveur HTTP (FastAPI, port **8000** dans son container) q
 - `video` : chemin absolu de la vidéo à traiter.
   - `downscale` reçoit `source.mp4`, tous les autres reçoivent `downscaled.mp4`
     (plus petite, donc traitement plus rapide et moins d'énergie).
-- `language` : optionnel, rempli par l'orchestrateur après `langident` (utile pour `subtitle`).
+- `language` : optionnel, rempli par l'orchestrateur après `langident` (utile pour `subtitle`) ; `null` si aucune langue n'est détectée.
 
 ### Réponse (HTTP 200)
 
@@ -70,7 +70,7 @@ En cas d'erreur : code HTTP 4xx/5xx avec `{"detail": "message lisible"}`.
 | Service    | `outputs`                       | `metadata` |
 |------------|---------------------------------|------------|
 | downscale  | `{"video": ".../downscaled.mp4"}` | `{"original": {width,height,duration_s,size_bytes}, "downscaled": {idem}}` |
-| langident  | `{}`                            | `{"language": "fr", "confidence": 0.97}` (code ISO 639-1) |
+| langident  | `{}`                            | `{"language": "fr", "confidence": 0.97}` (code ISO 639-1, ou `null` si aucune parole) |
 | subtitle   | `{"subtitles": ".../subtitles.vtt"}` | `{"format": "vtt", "segments": 42, "language": "fr"}` |
 | animal     | `{}`                            | `{"animals": [{"label": "dog", "count": 3, "first_seen_s": 1.5, "max_confidence": 0.91}], "frames_analyzed": 60}` |
 

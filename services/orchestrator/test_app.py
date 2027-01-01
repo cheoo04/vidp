@@ -77,3 +77,16 @@ def test_reprise_apres_une_coupure(data):
 
     assert (data / "done" / "a-coupee").exists()
     assert not (data / "work" / "a-coupee").exists() 
+
+def test_cloud_eteint_on_abandonne_vite(data):
+    en_attente(data, "a-envoyer")
+    delais = []
+
+    def faux_cloud(request):
+        delais.append(request.extensions["timeout"]["connect"])
+        return httpx.Response(200)
+
+    with httpx.Client(transport=httpx.MockTransport(faux_cloud)) as client:
+        app.retry_pending_uploads(client)
+
+    assert delais == [5]
