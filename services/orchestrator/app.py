@@ -148,12 +148,37 @@ def retry_pending_uploads(client):
                 log.warning("cloud toujours injoignable pour l'envoi (%s) et mis en attente : %s", job_id, e)
                 return
 
+def wait_for_services(client: httpx.Client):
+    """Au démarrage : attend que chaque service réponde sur /health."""
+    for name, url in STEPS:
+        while True:
+            try:
+                if client.get(f"{url}/health", timeout=5).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            log.info("en attente de %s", name)
+            time.sleep(POLL_SECONDS)
+
+def resume_jobs(client: httpx.Client):
+    "Au démarrage : reprend les vidéos dont le traitement a été interrompu."
+    for d in sorted((DATA_DIR / "work").iterdir()):
+        source = next(d.glob("source.*"), None)   
+        if source is None:
+            shutil.rmtree(d)
+            continue
+        metadata = json.loads((d / "metadata.json").read_text())
+        log.info("reprise du job %s", d.name)
+        run_job(client, d, source, metadata)
+
 def main():
     for d in ("input", "work", "done", "failed", "pending_upload"):
         (DATA_DIR / d).mkdir(parents=True, exist_ok=True)
     log.info("surveillance de %s/input (cloud : %s)", DATA_DIR, CLOUD_URL or "hors-ligne")
     sizes: dict[Path, int] = {}
     with httpx.Client() as client:
+        wait_for_services(client)
+        resume_jobs(client)
         while True:
             retry_pending_uploads(client)
             for f in sorted((DATA_DIR / "input").iterdir()):
