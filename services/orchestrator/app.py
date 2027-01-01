@@ -51,7 +51,7 @@ def upload_to_cloud(client: httpx.Client, job_dir: Path, metadata: dict):
         files["subtitles"] = ("subtitles.vtt", open(job_dir / "subtitles.vtt", "rb"), "text/vtt")
     try:
         r = client.post(f"{CLOUD_URL}/videos", data={"metadata": json.dumps(metadata)},
-                        files=files, timeout=300)
+                        files=files, timeout=httpx.Timeout(300, connect=5))
         r.raise_for_status()
     finally:
         for _, f, _ in files.values():
