@@ -1,12 +1,5 @@
-"""Orchestrateur du pipeline local.
+"Orchestrateur : surveille data/input, traite chaque vidéo puis l'envoie au cloud."
 
-Surveille DATA_DIR/input, et pour chaque nouvelle vidéo :
-  downscale -> langident -> subtitle -> animal -> envoi au cloud (CLOUD_URL)
-Il informe le cloud de l'avancement (pour afficher « en cours de traitement »).
-
-Si CLOUD_URL est vide : mode hors-ligne, le résultat reste dans DATA_DIR/done/<job_id>/.
-Contrat : docs/04-contrat-api.md
-"""
 import json
 import logging
 import os
@@ -22,10 +15,9 @@ import httpx
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 CLOUD_URL = os.getenv("CLOUD_URL", "").rstrip("/")
 POLL_SECONDS = float(os.getenv("POLL_SECONDS", "3"))
+RETRY_SECONDS = float(os.getenv("RETRY_SECONDS", "30"))
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".webm", ".avi"}
 
-# Ordre du pipeline : (nom, URL du service). Les URL viennent de variables d'environnement
-# pour pouvoir tourner aussi bien dans docker compose que dans Kubernetes.
 STEPS = [
     ("downscale", os.getenv("DOWNSCALE_URL", "http://downscale:8000")),
     ("langident", os.getenv("LANGIDENT_URL", "http://langident:8000")),
@@ -44,7 +36,6 @@ def make_job_id(filename: str) -> str:
 
 
 def notify_cloud(client: httpx.Client, job_id: str, filename: str, status: str, step: str | None):
-    """Prévient le cloud de l'avancement. Une panne du cloud ne doit pas bloquer le pipeline."""
     if not CLOUD_URL:
         return
     try:
@@ -101,7 +92,7 @@ def run_job(client: httpx.Client, job_dir: Path, source: Path, metadata: dict):
 
             if name == "downscale":
                 metadata["video"] = res["metadata"]
-                video = res["outputs"]["video"]  # les étapes suivantes travaillent sur la petite vidéo
+                video = res["outputs"]["video"]
             elif name == "langident":
                 metadata["language"] = res["metadata"]
                 language = res["metadata"].get("language")
@@ -123,7 +114,7 @@ def run_job(client: httpx.Client, job_dir: Path, source: Path, metadata: dict):
                 return       
         shutil.move(job_dir, DATA_DIR / "done" / job_id)
         log.info("job %s terminé", job_id)
-    except Exception as e:  # on isole chaque vidéo : une erreur ne doit pas arrêter le pipeline
+    except Exception as e: 
         log.error("job %s en échec : %s", job_id, e)
         (job_dir / "error.txt").write_text(str(e))
         notify_cloud(client, job_id, filename, "failed", None)
@@ -149,7 +140,6 @@ def retry_pending_uploads(client):
                 return
 
 def wait_for_services(client: httpx.Client):
-    """Au démarrage : attend que chaque service réponde sur /health."""
     for name, url in STEPS:
         while True:
             try:
@@ -161,7 +151,6 @@ def wait_for_services(client: httpx.Client):
             time.sleep(POLL_SECONDS)
 
 def resume_jobs(client: httpx.Client):
-    "Au démarrage : reprend les vidéos dont le traitement a été interrompu."
     for d in sorted((DATA_DIR / "work").iterdir()):
         source = next(d.glob("source.*"), None)   
         if source is None:
@@ -179,13 +168,15 @@ def main():
     with httpx.Client() as client:
         wait_for_services(client)
         resume_jobs(client)
+        next_retry = 0
         while True:
-            retry_pending_uploads(client)
+            if time.monotonic() >= next_retry:
+                retry_pending_uploads(client)
+                next_retry = time.monotonic() + RETRY_SECONDS
             for f in sorted((DATA_DIR / "input").iterdir()):
                 if f.suffix.lower() not in VIDEO_EXT:
                     continue
                 size = f.stat().st_size
-                # on attend que la taille soit stable 2 fois de suite = copie du fichier terminée
                 if sizes.get(f) == size and size > 0:
                     sizes.pop(f)
                     process(client, f)
