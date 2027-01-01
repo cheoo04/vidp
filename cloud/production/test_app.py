@@ -122,6 +122,20 @@ def test_panne_s3_pas_annoncee_done(client, monkeypatch):
     assert client.get("/videos").json() == []
 
 
+def test_reponses_signees(client, monkeypatch):
+    """X-Served-By est présent partout : succès, fichier, 404, 422 et 503."""
+    upload(client)
+    reponses = [client.get("/health"), client.get("/videos"), client.get("/videos/j1/video"),
+                client.get("/videos/inconnu/video"), status(client, "done")]
+
+    def panne(*args, **kwargs):
+        raise EndpointConnectionError(endpoint_url="http://dynamodb")
+    monkeypatch.setattr(app.table, "scan", panne)
+    reponses.append(client.get("/videos"))
+    assert [r.status_code for r in reponses] == [200, 200, 200, 404, 422, 503]
+    assert all(r.headers["x-served-by"] == app.HOSTNAME for r in reponses)
+
+
 def test_redemarrage(client):
     """Les données survivent, et l'initialisation accepte un bucket et une table déjà créés."""
     upload(client)

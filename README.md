@@ -50,7 +50,7 @@ services/            pipeline LOCAL (un dossier = un container)
   animal/              détection d'animaux (YOLO, ONNX)    ✅
 cloud/               partie CLOUD
   production/          API qui stocke dans S3 + DynamoDB   ✅
-  lb/                  load balancer nginx                 🚧 stub (1 seul serveur)
+  lb/                  load balancer nginx (2 répliques)   ✅
   viewer/              page web Apache                     🚧 stub (liste brute)
 deploy/              ansible/ · k8s/ · terraform/          🚧 à faire
 monitoring/          Prometheus/Grafana, eBPF              🚧 à faire
@@ -66,6 +66,7 @@ data/                dossier partagé des vidéos (ignoré par git)
 - [x] LangIdent / Subtitle réels (Whisper)
 - [x] Animal detect réel (YOLO)
 - [x] Production stateless (S3 + DynamoDB)
-- [ ] 2 répliques derrière le LB, page web finale
+- [x] 2 répliques derrière le LB, bascule si l'une tombe
+- [ ] Page web finale
 - [ ] Déploiement Ansible + Kubernetes (+ Terraform si clés AWS)
 - [ ] Monitoring + mesures d'énergie

@@ -3,8 +3,6 @@
 #
 # Le stockage imite AWS : SeaweedFS remplace S3, DynamoDB Local remplace DynamoDB.
 # Sur le vrai AWS : pas de services s3 ni dynamodb, S3_ENDPOINT et DYNAMODB_ENDPOINT vides, vraies clés.
-#
-# TODO (responsable cloud applicatif, P4) : passer production à 2 répliques (deploy: replicas: 2).
 services:
   s3:
     image: chrislusf/seaweedfs:4.59
@@ -33,6 +31,8 @@ services:
 
   production:
     build: ./production
+    deploy:
+      replicas: 2            # deux copies identiques derrière le load balancer (lb)
     environment:
       <<: *aws-keys
       AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}

@@ -90,6 +90,14 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="vidp-production", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def served_by(request, call_next):
+    """Signe chaque réponse : c'est ce qui prouve que le load balancer alterne entre les copies."""
+    response = await call_next(request)
+    response.headers["X-Served-By"] = HOSTNAME
+    return response
+
+
 @app.exception_handler(ClientError)
 @app.exception_handler(BotoCoreError)
 def storage_error(request, e):
