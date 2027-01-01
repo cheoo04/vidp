@@ -72,19 +72,24 @@ def process(client: httpx.Client, src: Path):
     job_dir = DATA_DIR / "work" / job_id
     job_dir.mkdir(parents=True)
     source = job_dir / f"source{src.suffix.lower()}"
-    shutil.move(src, source)
-    log.info("nouveau job %s (%s)", job_id, src.name)
-
     metadata = {
         "job_id": job_id,
         "filename": src.name,
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "timings_ms": {},
     }
+    (job_dir / "metadata.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False))
+    shutil.move(src, source)
+    log.info("nouveau job %s (%s)", job_id, src.name)
+    run_job(client, job_dir, source, metadata)
+    
+def run_job(client: httpx.Client, job_dir: Path, source: Path, metadata: dict):
+    job_id = metadata["job_id"]
+    filename = metadata["filename"]
     video, language = str(source), None
     try:
         for name, url in STEPS:
-            notify_cloud(client, job_id, src.name, "processing", name)
+            notify_cloud(client, job_id, filename, "processing", name)
             payload = {"job_id": job_id, "video": video, "language": language}
             r = client.post(f"{url}/process", json=payload, timeout=1800)
             if r.status_code != 200:
@@ -108,7 +113,7 @@ def process(client: httpx.Client, src: Path):
 
         (job_dir / "metadata.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False))
         if CLOUD_URL:
-            notify_cloud(client, job_id, src.name, "processing", "upload")
+            notify_cloud(client, job_id, filename, "processing", "upload")
             try :
                 upload_to_cloud(client, job_dir, metadata)
                 log.info("envoyé au cloud")
@@ -121,7 +126,7 @@ def process(client: httpx.Client, src: Path):
     except Exception as e:  # on isole chaque vidéo : une erreur ne doit pas arrêter le pipeline
         log.error("job %s en échec : %s", job_id, e)
         (job_dir / "error.txt").write_text(str(e))
-        notify_cloud(client, job_id, src.name, "failed", None)
+        notify_cloud(client, job_id, filename, "failed", None)
         shutil.move(job_dir, DATA_DIR / "failed" / job_id)
 
 def retry_pending_uploads(client):
@@ -143,12 +148,37 @@ def retry_pending_uploads(client):
                 log.warning("cloud toujours injoignable pour l'envoi (%s) et mis en attente : %s", job_id, e)
                 return
 
+def wait_for_services(client: httpx.Client):
+    """Au démarrage : attend que chaque service réponde sur /health."""
+    for name, url in STEPS:
+        while True:
+            try:
+                if client.get(f"{url}/health", timeout=5).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            log.info("en attente de %s", name)
+            time.sleep(POLL_SECONDS)
+
+def resume_jobs(client: httpx.Client):
+    "Au démarrage : reprend les vidéos dont le traitement a été interrompu."
+    for d in sorted((DATA_DIR / "work").iterdir()):
+        source = next(d.glob("source.*"), None)   
+        if source is None:
+            shutil.rmtree(d)
+            continue
+        metadata = json.loads((d / "metadata.json").read_text())
+        log.info("reprise du job %s", d.name)
+        run_job(client, d, source, metadata)
+
 def main():
     for d in ("input", "work", "done", "failed", "pending_upload"):
         (DATA_DIR / d).mkdir(parents=True, exist_ok=True)
     log.info("surveillance de %s/input (cloud : %s)", DATA_DIR, CLOUD_URL or "hors-ligne")
     sizes: dict[Path, int] = {}
     with httpx.Client() as client:
+        wait_for_services(client)
+        resume_jobs(client)
         while True:
             retry_pending_uploads(client)
             for f in sorted((DATA_DIR / "input").iterdir()):
