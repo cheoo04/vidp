@@ -41,7 +41,7 @@ Chaque rôle écrit **sa section** dans le README / la doc et **la présente** d
 - [x] P4 : 2 répliques derrière le LB, en-tête `X-Served-By`
 - [ ] P4 : page viewer finalisée (lecteur + sous-titres, langue, animaux, filtres), tests de charge du LB
 - [ ] P5 : playbook Ansible « installer Docker + lancer cloud/ » sur une VM de test
-- [ ] P1 : gestion des erreurs, tests automatiques (pytest) de l'orchestrateur
+- [x] P1 : gestion des erreurs, tests automatiques (pytest) de l'orchestrateur
 
 ### Semaine 3 — déploiement et monitoring
 - [ ] P5 : manifests Kubernetes (k3s) pour le pipeline local + PVC pour `data/`
