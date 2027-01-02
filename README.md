@@ -51,7 +51,7 @@ services/            pipeline LOCAL (un dossier = un container)
 cloud/               partie CLOUD
   production/          API qui stocke dans S3 + DynamoDB   ✅
   lb/                  load balancer nginx (2 répliques)   ✅
-  viewer/              page web Apache                     🚧 stub (liste brute)
+  viewer/              page web Apache                     ✅
 deploy/              ansible/ · k8s/ · terraform/          🚧 à faire
 monitoring/          Prometheus/Grafana, eBPF              🚧 à faire
 energie/             banc de mesure avant/après (make bench) ✅
@@ -67,6 +67,6 @@ data/                dossier partagé des vidéos (ignoré par git)
 - [x] Animal detect réel (YOLO)
 - [x] Production stateless (S3 + DynamoDB)
 - [x] 2 répliques derrière le LB, bascule si l'une tombe
-- [ ] Page web finale
+- [x] Page web finale
 - [ ] Déploiement Ansible + Kubernetes (+ Terraform si clés AWS)
 - [ ] Monitoring + mesures d'énergie
